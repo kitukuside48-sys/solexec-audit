@@ -9,13 +9,15 @@
 h1{font-size:30px;margin:0 0 4px}h1 span{color:var(--acc)}
 .sub{color:var(--mut);max-width:760px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:18px 0}
-input,select,button{font:inherit;border-radius:9px;border:1px solid var(--line);padding:9px 12px;background:#0e1530;color:var(--ink)}
+input,select,button{font:inherit;max-width:100%;border-radius:9px;border:1px solid var(--line);padding:9px 12px;background:#0e1530;color:var(--ink)}
 button{background:var(--acc);color:#1a1205;border:0;font-weight:700;cursor:pointer}
 button.ghost{background:#0e1530;color:var(--ink);border:1px solid var(--line);font-weight:500;margin:0 6px 6px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
 .kpi{background:#0e1530;border:1px solid var(--line);border-radius:12px;padding:14px}
 .kpi b{font-size:22px;display:block}.kpi small{color:var(--mut)}
 table{width:100%;border-collapse:collapse;font-size:13px}
+.tblwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}.tblwrap table{min-width:620px}
+#addr{width:min(52ch,100%)}#preset{max-width:100%}
 td,th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right}
 td:first-child,th:first-child{text-align:left}
 a{color:var(--acc)}.bad{color:var(--bad)}.good{color:var(--good)}.mut{color:var(--mut)}
@@ -57,6 +59,7 @@ const STATIC=location.hostname.endsWith('github.io');
 
 const $=id=>document.getElementById(id);
 const fmt=(n,d=2)=>n==null?'—':Number(n).toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
+const money=(n,d=2)=>n==null?'—':(Number(n)<0?'-$'+fmt(Math.abs(n),d):'$'+fmt(n,d));
 let presets=[];
 fetch(STATIC?'data/static/examples.json':'/api/examples').then(r=>r.json()).then(d=>{
   $('mode').textContent=d.live_mode?'live mode: any wallet works':'demo mode: example wallets (set COINGECKO_API_KEY for live)';
@@ -71,14 +74,16 @@ fetch(STATIC?'data/static/examples.json':'/api/examples').then(r=>r.json()).then
 async function audit(address){
   if(!address)return;
   $('out').innerHTML='<p class="mut">Auditing…</p>';
-  const d=await(await fetch(STATIC?('data/static/audit-'+address+'.json'):'/api/audit?address='+encodeURIComponent(address))).json();
+  let d;try{const res=await fetch(STATIC?('data/static/audit-'+address+'.json'):'/api/audit?address='+encodeURIComponent(address));
+  if(!res.ok)throw new Error('HTTP '+res.status);d=await res.json();}
+  catch(e){$('out').innerHTML='<p class="bad">'+(STATIC?'Static demo: only the 3 preset example wallets are available online. Run locally with COINGECKO_API_KEY configured to audit any wallet.':'Audit failed: '+e.message)+'</p>';return;}
   if(d.error){$('out').innerHTML='<p class="bad">'+d.error+'</p>';return}
   const s=d.summary,p=s.pnl;
   const pnlHtml=!p?'—':p.reliable?
-    `$${fmt(p.realized_pnl_usd)} realized · $${fmt(p.unrealized_pnl_usd)} unrealized`:
+    `${money(p.realized_pnl_usd)} realized · ${money(p.unrealized_pnl_usd)} unrealized`:
     '<span class="bad">withheld by sanity filter</span>';
   const dexRows=Object.entries(d.by_dex).map(([k,v])=>
-    `<tr><td>${k}</td><td>${v.trades}</td><td>$${fmt(v.volume_usd)}</td><td>${v.benchmarked}</td><td class="${v.cost_usd>0?'bad':'good'}">$${fmt(v.cost_usd,4)}</td></tr>`).join('');
+    `<tr><td>${k}</td><td>${v.trades}</td><td>$${fmt(v.volume_usd)}</td><td>${v.benchmarked}</td><td class="${v.cost_usd>0?'bad':'good'}">${money(v.cost_usd,4)}</td></tr>`).join('');
   const hours=Object.entries(d.by_hour_utc);
   const maxV=Math.max(...hours.map(([,v])=>v.volume_usd),1);
   const heat=hours.map(([h,v])=>`<div style="height:${Math.max(4,v.volume_usd/maxV*100)}%" title="${h}:00 UTC · $${fmt(v.volume_usd)} · cost $${fmt(v.cost_usd,4)}"><span>${h}</span></div>`).join('');
@@ -86,20 +91,20 @@ async function audit(address){
     <td>${t.time?t.time.slice(5,16).replace('T',' '):''}</td><td>${t.dex}</td><td>${t.kind||''}</td>
     <td>$${fmt(t.volume_usd)}</td>
     <td>${t.is_anomalous?'<span class="bad">anomalous — excluded</span>':t.benchmarked?fmt(t.slippage_bps,1)+' bps':'<span class="mut">no benchmark</span>'}</td>
-    <td class="${t.benchmarked?(t.cost_usd>0?'bad':'good'):''}">${t.benchmarked?'$'+fmt(t.cost_usd,4):'—'}</td>
+    <td class="${t.benchmarked?(t.cost_usd>0?'bad':'good'):''}">${t.benchmarked?money(t.cost_usd,4):'—'}</td>
     <td><a target="_blank" href="https://solscan.io/tx/${t.tx_hash}">tx ↗</a></td></tr>`).join('');
   $('out').innerHTML=`
   <div class="grid" style="margin-top:14px">
     <div class="kpi"><small>Trades audited (latest page)</small><b>${s.trades}</b><small>${s.benchmarked_trades} with ±60s VWAP benchmark</small></div>
     <div class="kpi"><small>Total volume</small><b>$${fmt(s.total_volume_usd)}</b><small>benchmarked $${fmt(s.benchmarked_volume_usd)}</small></div>
-    <div class="kpi"><small>Adverse hidden cost</small><b class="bad">$${fmt(s.adverse_cost_usd,4)}</b><small>${fmt(s.adverse_bps_of_benchmarked_volume,2)} bps of benchmarked volume</small></div>
-    <div class="kpi"><small>Net cost vs VWAP</small><b>$${fmt(s.net_hidden_cost_usd,4)}</b><small>negative = beat the minute VWAP</small></div>
+    <div class="kpi"><small>Adverse hidden cost</small><b class="bad">${money(s.adverse_cost_usd,4)}</b><small>${fmt(s.adverse_bps_of_benchmarked_volume,2)} bps of benchmarked volume</small></div>
+    <div class="kpi"><small>Net cost vs VWAP</small><b>${money(s.net_hidden_cost_usd,4)}</b><small>negative = beat the minute VWAP</small></div>
     <div class="kpi"><small>Book PnL (CoinGecko)</small><b style="font-size:15px">${pnlHtml}</b><small>${p&&!p.reliable?p.note:''}</small></div>
   </div>
-  <h4>Cost by DEX</h4><table><tr><th>DEX</th><th>Trades</th><th>Volume</th><th>Benchmarked</th><th>Net cost</th></tr>${dexRows}</table>
+  <h4>Cost by DEX</h4><div class="tblwrap"><table><tr><th>DEX</th><th>Trades</th><th>Volume</th><th>Benchmarked</th><th>Net cost</th></tr>${dexRows}</table></div>
   <h4>Volume by hour (UTC) — when this wallet trades</h4><div class="heat">${heat}</div>
   <h4 style="margin-top:34px">Latest swaps, drillable</h4>
-  <table><tr><th>Time</th><th>DEX</th><th>Kind</th><th>Volume</th><th>Slippage vs VWAP</th><th>Hidden cost</th><th></th></tr>${rows}</table>
+  <div class="tblwrap"><table><tr><th>Time</th><th>DEX</th><th>Kind</th><th>Volume</th><th>Slippage vs VWAP</th><th>Hidden cost</th><th></th></tr>${rows}</table></div>
   <details><summary>Formula & method</summary><p><code>${d.formula}</code></p>
   <p class="mut">Mode: ${d.mode}. Trades without comparable pool trades in the ±60s window are
   labelled "no benchmark" and excluded from cost totals — never estimated.
@@ -108,6 +113,8 @@ async function audit(address){
   sanity filter because bot/MEV wallets return absurd values.</p></details>`;
 }
 async function impact(){
+  const amtCheck=parseFloat($('amount').value);
+  if(!isFinite(amtCheck)||amtCheck<=0){$('impactOut').innerHTML='<p class="bad">Enter an amount greater than 0 USD.</p>';return;}
   const [i,j]=$('preset').value.split(':').map(Number);
   const pool=presets[i].pools[j];
   let d; if(STATIC){const amt=parseFloat($('amount').value),depth=pool.reserve_in_usd/2;const imp=amt/(depth+amt)*100; const n=Math.max(1,Math.ceil(amt/(depth*0.01)));d={amount_usd:amt,reserve_in_usd:pool.reserve_in_usd,approx_depth_usd:depth,estimated_impact_pct:imp,estimated_cost_usd:amt*imp/100,splits_for_under_1pct:n,splits_for_under_0_5pct:Math.max(1,Math.ceil(amt/(depth*0.005))),model:'constant-product approximation, depth = reserve_in_usd/2; planning estimate, not a quote (static demo, computed in-browser)'};}else{d=await(await fetch(`/api/impact?amount=${$('amount').value}&reserve=${pool.reserve_in_usd}`)).json();}
