@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: solexec-audit
+    runtime: python
+    buildCommand: "true"
+    startCommand: python3 server.py
+    envVars:
+      - key: COINGECKO_API_KEY
+        sync: false
